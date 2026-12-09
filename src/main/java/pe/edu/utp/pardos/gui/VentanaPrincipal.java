@@ -1,8 +1,10 @@
 package pe.edu.utp.pardos.gui;
 
 import pe.edu.utp.pardos.controller.ComandaController;
+import pe.edu.utp.pardos.model.entity.ActaDonacion;
 import pe.edu.utp.pardos.model.entity.Comanda;
 import pe.edu.utp.pardos.model.entity.DetalleComanda;
+import pe.edu.utp.pardos.service.impl.DonacionRSUServiceImpl;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -151,7 +153,21 @@ public class VentanaPrincipal extends JFrame {
         // 3. Barra de Estado Inferior
         panelRaiz.add(crearBarraEstado(), BorderLayout.SOUTH);
 
+        configurarAccesibilidadJAAPI();
         setContentPane(panelRaiz);
+    }
+
+    private void configurarAccesibilidadJAAPI() {
+        tabbedPane.getAccessibleContext().setAccessibleName("Módulos del sistema SGO-Pardos RSU");
+        tabbedPane.getAccessibleContext().setAccessibleDescription("Navegue entre los 5 módulos usando las teclas F1 a F5");
+        cbMesa.getAccessibleContext().setAccessibleDescription("Seleccione la mesa de salón para asignar la comanda");
+        cbMozo.getAccessibleContext().setAccessibleDescription("Seleccione el mozo responsable de la atención");
+        cbPlatos.getAccessibleContext().setAccessibleDescription("Seleccione el plato o bebida de la carta gastronómica");
+        tblDetalle.getAccessibleContext().setAccessibleDescription("Tabla con el detalle de platos agregados a la comanda activa");
+        tblKDS.getAccessibleContext().setAccessibleDescription("Tabla de pedidos en cocina KDS con indicador de semáforo de tiempo");
+        txtLoteAlimento.getAccessibleContext().setAccessibleDescription("Código del lote excedente a evaluar para donación RSU");
+        txtTempAbatimiento.getAccessibleContext().setAccessibleDescription("Temperatura medida en grados Celsius según norma MINSA");
+        txtNumDocumentoCliente.getAccessibleContext().setAccessibleDescription("Número de DNI o RUC del cliente para facturación electrónica SUNAT");
     }
 
     private JPanel crearBarraSuperiorAccesibilidad() {
@@ -213,7 +229,7 @@ public class VentanaPrincipal extends JFrame {
         barra.setBorder(new EmptyBorder(6, 14, 6, 14));
         barra.setBackground(new Color(230, 233, 238));
 
-        lblEstadoPoolJDBC = new JLabel("● Motor: Microsoft SQL Server 2019 | Pool: HikariCP Activo (10 conn) | Dialecto T-SQL | Transaccionalidad: ACID");
+        lblEstadoPoolJDBC = new JLabel("● Motor: Microsoft SQL Server 2019 | Conexión: DatabaseConnectionFactory (Singleton JDBC) | Transaccionalidad: ACID");
         lblEstadoPoolJDBC.setFont(new Font("Segoe UI", Font.PLAIN, 11));
         lblEstadoPoolJDBC.setForeground(new Color(20, 90, 50));
         barra.add(lblEstadoPoolJDBC, BorderLayout.WEST);
@@ -726,7 +742,12 @@ public class VentanaPrincipal extends JFrame {
             String lote = txtLoteAlimento.getText().trim();
             String beneficiario = (String) cbComedorBeneficiario.getSelectedItem();
 
-            if (temp <= 4.0 || temp >= 65.0) {
+            BigDecimal tempBD = BigDecimal.valueOf(temp);
+            boolean esCaliente = temp >= 65.0;
+            boolean esApto = (temp <= 4.0 || temp >= 65.0);
+            String hashFirma = generarHashSHA256Local("ACTA-RSU-2026-0043", lote, raciones);
+
+            if (esApto) {
                 // Aprobado por MINSA
                 String ahora = LocalDateTime.now().format(FECHA_FMT);
                 txtActaPreview.setText(
@@ -737,12 +758,12 @@ public class VentanaPrincipal extends JFrame {
                         "Fecha y Hora:             " + ahora + "\n" +
                         "Código de Acta:           ACTA-RSU-2026-0043\n" +
                         "Lote de Origen:           " + lote + "\n" +
-                        "Temperatura de Control:   " + temp + " °C [APROBADO MINSA]\n" +
+                        "Temperatura de Control:   " + tempBD + " °C [" + (esCaliente ? "CALIENTE >= 65°C" : "FRÍO <= 4°C") + " — APROBADO MINSA]\n" +
                         "Ventana de Abatimiento:   " + txtTiempoCoccionMin.getText() + " (Cumple límite <= 120 min)\n" +
                         "Raciones Donadas:         " + raciones + " raciones inocuas\n" +
                         "Beneficiario Registrado:  " + beneficiario + "\n" +
                         "Estado Sanitario:         CONFORME — APTO PARA CONSUMO HUMANO (Ley N° 30498)\n" +
-                        "Firma Digital Hash SHA256: e4b29f76a58c5ca4ecd5b57d6f58edf8458ce06fbc5b...\n" +
+                        "Firma Digital Hash SHA256: " + hashFirma.substring(0, 44) + "...\n" +
                         "Suscrito por:             Lic. Carlos Mendoza Vílchez (Administrador General)\n" +
                         "Responsables RSU:         Jaimes Julibeth, Loa Jahn, Chavez Josef (Grupo 03 UTP)\n"
                 );
@@ -991,11 +1012,32 @@ public class VentanaPrincipal extends JFrame {
                 "Modo Demostración Activo", JOptionPane.INFORMATION_MESSAGE);
     }
 
+    private String generarHashSHA256Local(String codigoActa, String lote, int raciones) {
+        try {
+            String payload = codigoActa + "|" + lote + "|" + raciones + "|" + LocalDateTime.now();
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] encodedHash = digest.digest(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hexString = new StringBuilder();
+            for (byte b : encodedHash) {
+                String hex = Integer.toHexString(0xff & b);
+                if (hex.length() == 1) hexString.append('0');
+                hexString.append(hex);
+            }
+            return hexString.toString();
+        } catch (Exception e) {
+            return "sha256-unavailable";
+        }
+    }
+
     private void alternarAltoContraste() {
         modoAltoContraste = !modoAltoContraste;
-        Color cFondo = modoAltoContraste ? Color.BLACK : COLOR_FONDO;
-        Color cTexto = modoAltoContraste ? Color.YELLOW : COLOR_TEXTO;
-        Color cPanel = modoAltoContraste ? new Color(20, 20, 20) : Color.WHITE;
+        aplicarTemaVisual();
+    }
+
+    private void aplicarTemaVisual() {
+        Color cFondo = modoAltoContraste ? new Color(18, 18, 18) : COLOR_FONDO;
+        Color cTexto = modoAltoContraste ? new Color(255, 213, 79) : COLOR_TEXTO;
+        Color cPanel = modoAltoContraste ? new Color(28, 28, 28) : Color.WHITE;
 
         panelComandero.setBackground(cFondo);
         panelKDS.setBackground(cFondo);
@@ -1026,8 +1068,7 @@ public class VentanaPrincipal extends JFrame {
     private void restaurarVista() {
         modoAltoContraste = false;
         nivelFuente = 0;
-        alternarAltoContraste();
-        modoAltoContraste = false;
+        aplicarTemaVisual();
         tblDetalle.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         tblDetalle.setRowHeight(24);
         tblKDS.setFont(new Font("Segoe UI", Font.PLAIN, 12));
