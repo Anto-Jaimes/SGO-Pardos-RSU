@@ -1,0 +1,4 @@
+Manifest-Version: 1.0
+Main-Class: pe.edu.utp.pardos.gui.VentanaPrincipal
+Created-By: 17.0.20 (Adoptium)
+Class-Path: .
